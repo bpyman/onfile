@@ -23,6 +23,8 @@ from financial_analyst_agent.providers.sec.submissions import validate_submissio
 from financial_analyst_agent.providers.sec.tickers import require_usable_company_tickers
 
 _COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+# The same tickers with the exchange each trades on (Nasdaq, NYSE, OTC, ...).
+_COMPANY_TICKERS_EXCHANGE_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 # SEC's latest filings of one form (and its amendments), newest first, as Atom.
 _LATEST_FILINGS_URL = (
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type={form}"
@@ -415,6 +417,26 @@ class SECClient:
 
     def get_company_tickers(self) -> dict[str, Any]:
         return require_usable_company_tickers(self._fetch_json(_COMPANY_TICKERS_URL))
+
+    def get_company_tickers_exchange(self) -> dict[str, Any]:
+        payload = self._fetch_json(_COMPANY_TICKERS_EXCHANGE_URL)
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ProviderError(
+                "SEC company_tickers_exchange.json must hold a data list",
+                details={"url": _COMPANY_TICKERS_EXCHANGE_URL, "retryable": False},
+            )
+        return payload
+
+    def get_frame(self, taxonomy: str, tag: str, unit: str, period: str) -> dict[str, Any]:
+        """One XBRL fact per filer for a calendar period (``CY2026Q3I``), from SEC frames."""
+        url = f"{self._settings.sec_base_url}/api/xbrl/frames/{taxonomy}/{tag}/{unit}/{period}.json"
+        payload = self._fetch_json(url)
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+            raise ProviderError(
+                "SEC frame JSON must hold a data list",
+                details={"url": url, "retryable": False},
+            )
+        return payload
 
     def get_submissions(self, cik: str, *, with_history: bool = True) -> dict[str, Any]:
         """A filer's submissions; ``with_history`` also reads older pages (see below)."""

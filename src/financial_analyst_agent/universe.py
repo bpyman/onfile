@@ -28,6 +28,8 @@ US_EXCHANGES: frozenset[str] = frozenset(
         "NASDAQGS",
         "NASDAQGM",
         "NASDAQCM",
+        # Texas Stock Exchange: SEC names it alone for companies dual-listed there (ADR 0017).
+        "TXSE",
     }
 )
 
