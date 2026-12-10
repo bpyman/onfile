@@ -33,7 +33,8 @@ jobs:
         run: python3 scripts/smoke_api_image.py --image financial-analyst-api:ci
 
   web:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is now 26.04, where the pinned Playwright has no Chromium build.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: web
