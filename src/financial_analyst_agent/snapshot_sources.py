@@ -1,11 +1,11 @@
 """What the snapshot rebuild reads: SEC listings and share counts, Massive closing prices.
 
 ADR 0017. A listing is a ticker SEC's ``company_tickers_exchange.json`` places on
-Nasdaq or NYSE. Market cap is the latest close times the shares outstanding the
-company reported on its latest 10-Q or 10-K cover (``dei:EntityCommonStockSharesOutstanding``,
-read for every filer at once from SEC frames). Sector and industry labels carry
-over from the previous freeze; a new member gets the labels most members with its
-SEC industry code (SIC) already have.
+Nasdaq, NYSE or the Texas Stock Exchange. Market cap is the latest close times the
+shares the company reports outstanding (``SHARE_COUNT_TAGS``, read for every filer
+at once from SEC frames). Sector and industry labels carry over from the previous
+freeze; a new member gets the labels most members with its SEC industry code (SIC)
+already have.
 """
 
 from __future__ import annotations
@@ -24,7 +24,9 @@ from financial_analyst_agent.providers.sec.tickers import normalize_ticker, pars
 from financial_analyst_agent.universe import UniverseCompany, UniverseSnapshot
 
 # SEC's exchange names for the listings the freeze covers, and the snapshot's.
-SEC_EXCHANGES: dict[str, str] = {"Nasdaq": "NASDAQ", "NYSE": "NYSE"}
+# SEC names one exchange per ticker: a company dual-listed on the Texas Stock
+# Exchange (Energy Transfer, Dillard's, Cullen/Frost) shows only TXSE.
+SEC_EXCHANGES: dict[str, str] = {"Nasdaq": "NASDAQ", "NYSE": "NYSE", "TXSE": "TXSE"}
 MASSIVE_GROUPED_DAILY_PATH = "/v2/aggs/grouped/locale/us/market/stocks/{day}"
 # A trading day has thousands of closes; a holiday or a not-yet-published day has none.
 _MIN_CLOSES_FOR_A_TRADING_DAY = 1000
@@ -93,7 +95,7 @@ class FrameSource(Protocol):
 
 
 def sec_listings(payload: Mapping[str, Any]) -> list[Listing]:
-    """Nasdaq and NYSE tickers from ``company_tickers_exchange.json``, in SEC's order.
+    """Nasdaq, NYSE and TXSE tickers from ``company_tickers_exchange.json``, in SEC's order.
 
     SEC lists a company's common share first, so order is kept for the
     common-share choice the builder makes per CIK.

@@ -55,13 +55,14 @@ PREVIOUS = UniverseSnapshot(
 )
 
 
-def test_sec_listings_keep_nasdaq_and_nyse_in_sec_order() -> None:
+def test_sec_listings_keep_nasdaq_nyse_and_texas_in_sec_order() -> None:
     payload = {
         "fields": ["cik", "name", "ticker", "exchange"],
         "data": [
             [789019, "MICROSOFT CORP", "MSFT", "Nasdaq"],
             [1067983, "BERKSHIRE HATHAWAY INC", "BRK-B", "NYSE"],
             [1067983, "BERKSHIRE HATHAWAY INC", "BRK-A", "NYSE"],
+            [28917, "DILLARD'S, INC.", "DDS", "TXSE"],
             [2000, "PINK SHEET CO", "PINK", "OTC"],
             [2001, "OPTIONS VENUE CO", "CBX", "CBOE"],
             [2002, "NO EXCHANGE CO", "NOEX", None],
@@ -74,6 +75,7 @@ def test_sec_listings_keep_nasdaq_and_nyse_in_sec_order() -> None:
         ("MSFT", "NASDAQ"),
         ("BRK-B", "NYSE"),
         ("BRK-A", "NYSE"),
+        ("DDS", "TXSE"),
     ]
     assert listings[1].cik == "0001067983"
 

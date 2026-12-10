@@ -271,7 +271,11 @@ def test_meta_serves_the_capability_catalog_and_example_query(client: TestClient
         "show year-over-year",
     ]
     groups = {group["title"]: group["names"] for group in meta["metric_groups"]}
-    assert list(groups) == ["Reported (SEC EDGAR)", "Calculated", "Dated snapshot (SEC shares, Massive close)"]
+    assert list(groups) == [
+        "Reported (SEC EDGAR)",
+        "Calculated",
+        "Dated snapshot (SEC shares, Massive close)",
+    ]
     assert groups["Reported (SEC EDGAR)"][0] == "Revenue"
     assert "Gross margin" in groups["Calculated"]
     assert groups["Dated snapshot (SEC shares, Massive close)"] == ["Market cap", "Share price"]

@@ -254,7 +254,7 @@ def live_rows(
         priced = [listing for listing in listings if listing.ticker in closes]
         shares = fetch_shares_outstanding(sec_client, as_of=close_day)
         print(
-            f"{len(listings)} Nasdaq/NYSE listings, {len(priced)} priced; "
+            f"{len(listings)} Nasdaq/NYSE/TXSE listings, {len(priced)} priced; "
             f"{len(shares)} SEC share counts"
         )
         ciks = list(dict.fromkeys(listing.cik for listing in priced))
