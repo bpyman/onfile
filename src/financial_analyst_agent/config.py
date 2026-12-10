@@ -85,8 +85,9 @@ class Settings(BaseSettings):
     sec_warm_requests_per_second: float = 2.0
     # The SEC disk cache is trimmed, oldest files first, past this size.
     sec_cache_max_bytes: int = 1024 * 1024 * 1024
-    fmp_api_key: str = ""
-    fmp_base_url: str = "https://financialmodelingprep.com"
+    # Closing prices for the snapshot rebuild only (ADR 0017); never read at request time.
+    massive_api_key: str = ""
+    massive_base_url: str = "https://api.massive.com"
     tavily_api_key: str = ""
     tavily_base_url: str = "https://api.tavily.com"
     openai_api_key: str = ""
@@ -220,7 +221,7 @@ class Settings(BaseSettings):
             raise ValueError("MAX_CONCURRENT_TURNS must be at least 1")
         return value
 
-    @field_validator("fmp_base_url", "tavily_base_url")
+    @field_validator("massive_base_url", "tavily_base_url")
     @classmethod
     def validate_base_url(cls, value: str, info: ValidationInfo) -> str:
         stripped = value.strip().rstrip("/")
@@ -241,8 +242,8 @@ class Settings(BaseSettings):
     def require_user_agent(self) -> str:
         return self._required("sec_user_agent", "for live SEC access")
 
-    def require_fmp_api_key(self) -> str:
-        return self._required("fmp_api_key", "to rebuild the universe snapshot")
+    def require_massive_api_key(self) -> str:
+        return self._required("massive_api_key", "to rebuild the universe snapshot")
 
     def require_tavily_api_key(self) -> str:
         return self._required("tavily_api_key", "for live news search")

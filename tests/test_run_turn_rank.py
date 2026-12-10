@@ -7,10 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
 
-from financial_analyst_agent.config import Settings
 from financial_analyst_agent.contracts import Intent, RendererKind, Runtime, WorkflowPlan
 from financial_analyst_agent.domain.errors import ProviderError
 from financial_analyst_agent.facts import RecordedSECDataSource
@@ -19,7 +17,6 @@ from financial_analyst_agent.runtime import FIXTURE_UNIVERSE_SNAPSHOT_PATH, Demo
 from financial_analyst_agent.sec_facts import SecFactLookup
 from financial_analyst_agent.snapshot_builder import (
     companies_from_vendor_payloads,
-    fetch_fmp_rows,
     main,
 )
 from financial_analyst_agent.turn import run_turn
@@ -816,95 +813,6 @@ def test_run_turn_ranks_fmp_screener_rows_after_cik_and_exchange_normalization()
         ("MSFT", "0000789019"),
         ("GOOG", "0001652044"),
     ]
-
-
-def test_fetch_fmp_rows_uses_stable_screener_on_configured_base_url() -> None:
-    requested: list[httpx.URL] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requested.append(request.url)
-        if request.url.path == "/stable/company-screener":
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "symbol": "MSFT",
-                        "companyName": "Microsoft Corporation",
-                        "marketCap": 3100000000000,
-                        "sector": "Technology",
-                        "exchange": "NASDAQ Global Select",
-                        "exchangeShortName": "NASDAQ",
-                        "isEtf": False,
-                        "isFund": False,
-                    }
-                ],
-            )
-        return httpx.Response(404, json={"error": "unexpected url"})
-
-    rows = fetch_fmp_rows(
-        "test-key",
-        client=httpx.Client(transport=httpx.MockTransport(handler)),
-        tickers_payload={
-            "0": {"cik_str": 789019, "ticker": "MSFT", "title": "MICROSOFT CORP"},
-        },
-        settings=Settings(
-            fmp_api_key="test-key",
-            fmp_base_url="https://fmp.example",
-            sec_user_agent="FinancialAnalystAgent (dev@example.com)",
-        ),
-    )
-
-    screener_urls = [url for url in requested if "company-screener" in url.path]
-    assert screener_urls
-    assert all(url.host == "fmp.example" for url in screener_urls)
-    assert all(url.path == "/stable/company-screener" for url in screener_urls)
-    assert all("/api/v3/" not in str(url) for url in requested)
-    assert {row.ticker for row in rows} == {"MSFT"}
-
-
-def test_fetch_fmp_rows_includes_us_listed_foreign_issuers() -> None:
-    requested: list[httpx.URL] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requested.append(request.url)
-        if request.url.path == "/stable/company-screener":
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "symbol": "NVO",
-                        "companyName": "Novo Nordisk A/S",
-                        "marketCap": 450000000000,
-                        "sector": "Healthcare",
-                        "country": "DK",
-                        "exchange": "New York Stock Exchange",
-                        "exchangeShortName": "NYSE",
-                        "isEtf": False,
-                        "isFund": False,
-                    }
-                ],
-            )
-        return httpx.Response(404, json={"error": "unexpected url"})
-
-    rows = fetch_fmp_rows(
-        "test-key",
-        client=httpx.Client(transport=httpx.MockTransport(handler)),
-        tickers_payload={
-            "0": {"cik_str": 353259, "ticker": "NVO", "title": "NOVO NORDISK A S"},
-        },
-        settings=Settings(
-            fmp_api_key="test-key",
-            fmp_base_url="https://fmp.example",
-            sec_user_agent="FinancialAnalystAgent (dev@example.com)",
-        ),
-    )
-
-    screener_urls = [url for url in requested if "company-screener" in url.path]
-    assert screener_urls
-    assert all("country" not in url.params for url in screener_urls)
-    assert {(row.ticker, row.cik, row.exchange) for row in rows} == {
-        ("NVO", "0000353259", "NYSE")
-    }
 
 
 class _LillyUnavailableFacts(FakeFacts):

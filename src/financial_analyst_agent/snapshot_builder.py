@@ -1,4 +1,4 @@
-"""Rebuild the dated universe snapshot from a stub dump or FMP."""
+"""Rebuild the dated universe snapshot from a stub dump, or from SEC and Massive (ADR 0017)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import json
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Protocol
@@ -23,6 +23,14 @@ from financial_analyst_agent.providers.sec.tickers import (
     normalize_ticker,
     parse_cik,
 )
+from financial_analyst_agent.snapshot_sources import (
+    Filer,
+    SectorLabeller,
+    fetch_closing_prices,
+    fetch_shares_outstanding,
+    market_rows,
+    sec_listings,
+)
 from financial_analyst_agent.universe import (
     DEFAULT_SNAPSHOT_PATH,
     US_EXCHANGES,
@@ -33,8 +41,7 @@ from financial_analyst_agent.universe import (
     write_universe_snapshot,
 )
 
-FMP_SCREENER_PATH = "/stable/company-screener"
-FMP_EXCHANGES = ("NASDAQ", "NYSE", "AMEX")
+LIVE_SOURCE = "sec_massive_universe_snapshot"
 _EXCHANGE_ALIASES: dict[str, str] = {
     "NASDAQ GLOBAL SELECT": "NASDAQ",
     "NASDAQ GLOBAL MARKET": "NASDAQ",
@@ -148,44 +155,6 @@ def load_vendor_rows(path: Path) -> list[UniverseCompany]:
     return companies_from_vendor_payloads(raw)
 
 
-def fetch_fmp_rows(
-    api_key: str,
-    client: httpx.Client | None = None,
-    tickers_payload: dict[str, Any] | None = None,
-    settings: Settings | None = None,
-) -> list[UniverseCompany]:
-    resolved = settings or get_settings()
-    screener_url = f"{resolved.fmp_base_url}{FMP_SCREENER_PATH}"
-    http = client or httpx.Client(timeout=60.0)
-    owns_client = client is None
-    raw_rows: list[Any] = []
-    try:
-        for exchange in FMP_EXCHANGES:
-            response = http.get(
-                screener_url,
-                params={
-                    "exchange": exchange,
-                    "isEtf": "false",
-                    "isFund": "false",
-                    "isActivelyTrading": "true",
-                    "limit": 10000,
-                    "apikey": api_key,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if not isinstance(payload, list):
-                raise ValueError(f"unexpected FMP screener payload for {exchange}")
-            raw_rows.extend(payload)
-        identity = tickers_payload
-        if identity is None:
-            identity = SECClient(resolved, client=http).get_company_tickers()
-        return companies_from_vendor_payloads(raw_rows, tickers_payload=identity)
-    finally:
-        if owns_client:
-            http.close()
-
-
 class SubmissionsSource(Protocol):
     def get_submissions(self, cik: str) -> dict[str, Any]: ...
 
@@ -229,9 +198,101 @@ def annotate_filers(
     return snapshot.model_copy(update={"companies": companies}), failed
 
 
-def _sec_submissions_source(settings: Settings) -> CachingSECDataSource:
+def read_filers(
+    ciks: Sequence[str],
+    sec: SubmissionsSource,
+    *,
+    workers: int = 4,
+    progress: Callable[[int, int], None] | None = None,
+) -> tuple[dict[str, Filer], list[str]]:
+    """Each CIK's SIC code and whether it files 10-Qs, from its SEC submissions."""
+
+    def read(cik: str) -> Filer | None:
+        try:
+            payload = sec.get_submissions(cik)
+        except ProviderError:
+            return None
+        return Filer(
+            sic=str(payload.get("sic") or "").strip(),
+            files_quarterly=files_quarterly_reports(payload),
+        )
+
+    filers: dict[str, Filer] = {}
+    failed: list[str] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for done, (cik, filer) in enumerate(zip(ciks, pool.map(read, ciks), strict=True), start=1):
+            if filer is None:
+                failed.append(cik)
+            else:
+                filers[cik] = filer
+            if progress is not None:
+                progress(done, len(ciks))
+    return filers, failed
+
+
+def live_rows(
+    settings: Settings, previous: UniverseSnapshot, *, today: date
+) -> tuple[list[UniverseCompany], dict[str, str], date]:
+    """Priced snapshot rows from SEC listings, SEC share counts and Massive closes.
+
+    Returns the rows, SEC's first ticker per CIK (its common share), and the
+    trading day the closes are from.
+    """
+    api_key = settings.require_massive_api_key()
+    sec_client = SECClient(settings)
+    sec = _sec_submissions_source(settings, sec_client)
+    http = httpx.Client(timeout=60.0)
+    try:
+        close_day, closes = fetch_closing_prices(
+            api_key, base_url=settings.massive_base_url, before=today, client=http
+        )
+        print(f"{len(closes)} closing prices from Massive for {close_day}")
+        listings = sec_listings(sec_client.get_company_tickers_exchange())
+        primary: dict[str, str] = {}
+        for listing in listings:
+            primary.setdefault(listing.cik, listing.ticker)
+        priced = [listing for listing in listings if listing.ticker in closes]
+        shares = fetch_shares_outstanding(sec_client, as_of=close_day)
+        print(
+            f"{len(listings)} Nasdaq/NYSE listings, {len(priced)} priced; "
+            f"{len(shares)} SEC share counts"
+        )
+        ciks = list(dict.fromkeys(listing.cik for listing in priced))
+        filers, failed = read_filers(ciks, sec, progress=_print_progress)
+        if failed:
+            print(f"Could not read SEC submissions for {len(failed)} CIKs: {', '.join(failed)}")
+        labeller = SectorLabeller(previous, {cik: filer.sic for cik, filer in filers.items()})
+        rows, report = market_rows(
+            priced,
+            closes=closes,
+            shares=shares,
+            filers=filers,
+            previous=previous,
+            labeller=labeller,
+        )
+    finally:
+        http.close()
+        sec.close()
+    print(
+        f"{len(report.no_shares)} priced listings had no share count and "
+        f"{len(report.no_sector)} no sector; "
+        f"{len(report.shares_from_previous)} carried the previous freeze's share count"
+    )
+    if report.splits:
+        print(f"Splits (SEC count taken): {', '.join(report.splits)}")
+    if report.shares_disagree:
+        print(
+            "SEC count over 2x off the previous freeze, previous kept "
+            f"(check for ADS listings or a missed split): {', '.join(report.shares_disagree)}"
+        )
+    return rows, primary, close_day
+
+
+def _sec_submissions_source(
+    settings: Settings, client: SECClient | None = None
+) -> CachingSECDataSource:
     cache_dir = settings.sec_cache_dir or Path(".cache") / "sec"
-    return CachingSECDataSource(SECClient(settings), Path(cache_dir))
+    return CachingSECDataSource(client or SECClient(settings), Path(cache_dir))
 
 
 def _print_progress(done: int, total: int) -> None:
@@ -256,13 +317,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=(
             "Rebuild the dated universe snapshot. "
-            "Ranking reads this file; it does not call FMP at request time."
+            "Ranking reads this file; nothing calls SEC frames or Massive at request time."
         )
     )
     parser.add_argument(
         "--input",
         type=Path,
-        help="Stub vendor JSON (list or {companies: [...]}). Skips live FMP.",
+        help="Stub vendor JSON (list or {companies: [...]}). Skips live SEC and Massive.",
     )
     parser.add_argument(
         "--output",
@@ -295,24 +356,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.input is not None:
         rows = load_vendor_rows(args.input)
         source = "universe_snapshot"
+        as_of = datetime.now(UTC)
     else:
         settings = get_settings()
         try:
-            api_key = settings.require_fmp_api_key()
+            settings.require_massive_api_key()
             settings.require_user_agent()
         except ConfigurationError as exc:
             parser.error(str(exc))
-        sec = SECClient(settings)
-        try:
-            identity = sec.get_company_tickers()
-        finally:
-            sec.close()
-        rows = fetch_fmp_rows(api_key, tickers_payload=identity, settings=settings)
-        primary = primary_tickers(identity)
-        source = "fmp_universe_snapshot"
+        previous = load_universe_snapshot(args.output)
+        rows, primary, close_day = live_rows(settings, previous, today=datetime.now(UTC).date())
+        source = LIVE_SOURCE
+        # Dated by the close the market caps use; 21:00 UTC is after the 4 pm New York close.
+        as_of = datetime.combine(close_day, time(21, 0), tzinfo=UTC)
     snapshot = build_universe_snapshot(
         rows,
-        as_of=datetime.now(UTC),
+        as_of=as_of,
         source=source,
         primary_tickers=primary,
     )
@@ -321,9 +380,6 @@ def main(argv: Sequence[str] | None = None) -> None:
             "refusing to write empty universe snapshot; "
             "check CIK identity enrichment and US operating-company filters"
         )
-    if args.input is None:
-        # A stub dump is an offline rebuild; only the live build asks EDGAR.
-        snapshot = _annotate_with_sec(snapshot, settings)
     written = write_universe_snapshot(snapshot, args.output)
     print(f"Wrote {len(snapshot.companies)} companies to {written}")
 

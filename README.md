@@ -206,7 +206,7 @@ Full design: [`docs/design.md`](docs/design.md). ADRs: [`docs/adr/`](docs/adr/).
 
 ## Built with
 
-Python 3.12 (FastAPI, Pydantic, LangGraph, Decimal arithmetic) managed by uv, with the same tools served over MCP · Next.js and React with Recharts · SEC EDGAR companyfacts XBRL and filing text · Financial Modeling Prep for the ranking snapshot · OpenAI for planning and essays in live mode, with a rules planner when no key is set · pytest and Playwright browser checks in GitHub Actions · Vercel and Render.
+Python 3.12 (FastAPI, Pydantic, LangGraph, Decimal arithmetic) managed by uv, with the same tools served over MCP · Next.js and React with Recharts · SEC EDGAR companyfacts XBRL and filing text · SEC share counts and Massive closing prices for the ranking snapshot · OpenAI for planning and essays in live mode, with a rules planner when no key is set · pytest and Playwright browser checks in GitHub Actions · Vercel and Render.
 
 ## Run it locally
 
@@ -259,13 +259,13 @@ The hosted setup is the Next.js window on Vercel (`web/vercel.json`) and this im
 
 ## Maintenance
 
-Rebuild the ranking freeze (not during a demo turn):
+Rebuild the ranking freeze (not during a demo turn). It needs `SEC_USER_AGENT` and a free [Massive](https://massive.com) key in `MASSIVE_API_KEY`:
 
 ```text
 uv run build-universe-snapshot
 ```
 
-The rebuild also asks SEC EDGAR which companies are foreign private issuers (their latest annual report is a 20-F or 40-F, or, newly listed, they furnish 6-Ks; either way they have no 10-Q facts) and marks them `files_quarterly: false`; rankings and peer suggestions skip them, lookup still finds them. To refresh just those flags on the existing freeze, without re-fetching FMP or changing its date or market caps:
+Listings and share counts come from SEC EDGAR, and the latest close from Massive. Market cap is the close times the shares the company reports ([ADR 0017](docs/adr/0017-the-snapshot-is-built-from-sec-and-massive.md)). The rebuild also asks SEC EDGAR which companies are foreign private issuers (their latest annual report is a 20-F or 40-F, or, newly listed, they furnish 6-Ks; either way they have no 10-Q facts) and marks them `files_quarterly: false`; rankings and peer suggestions skip them, lookup still finds them. To refresh just those flags on the existing freeze, without re-fetching prices or changing its date or market caps:
 
 ```text
 uv run build-universe-snapshot --annotate-filers

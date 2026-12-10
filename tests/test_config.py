@@ -6,23 +6,23 @@ from financial_analyst_agent.config import Settings
 from financial_analyst_agent.domain.errors import ConfigurationError
 
 
-def test_settings_loads_fmp_api_key_and_sec_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FMP_API_KEY", "test-fmp-key")
+def test_settings_loads_massive_api_key_and_sec_user_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MASSIVE_API_KEY", "test-massive-key")
     monkeypatch.setenv("SEC_USER_AGENT", "FinancialAnalystAgent (dev@example.com)")
-    monkeypatch.setenv("FMP_BASE_URL", "https://fmp.example")
+    monkeypatch.setenv("MASSIVE_BASE_URL", "https://massive.example")
 
     settings = Settings()
 
-    assert settings.require_fmp_api_key() == "test-fmp-key"
+    assert settings.require_massive_api_key() == "test-massive-key"
     assert settings.require_user_agent() == "FinancialAnalystAgent (dev@example.com)"
-    assert settings.fmp_base_url == "https://fmp.example"
+    assert settings.massive_base_url == "https://massive.example"
 
 
-def test_settings_require_fmp_api_key_points_at_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FMP_API_KEY", "")
+def test_settings_require_massive_api_key_points_at_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MASSIVE_API_KEY", "")
 
-    with pytest.raises(ConfigurationError, match=r"FMP_API_KEY.*\.env"):
-        Settings().require_fmp_api_key()
+    with pytest.raises(ConfigurationError, match=r"MASSIVE_API_KEY.*\.env"):
+        Settings().require_massive_api_key()
 
 
 def test_settings_require_tavily_api_key_points_at_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,9 +59,9 @@ def test_sec_requests_default_to_eight_a_second_and_never_more(
             "Set SEC_USER_AGENT in the environment or .env file.",
         ),
         (
-            "require_fmp_api_key",
-            "FMP_API_KEY is required to rebuild the universe snapshot. "
-            "Set FMP_API_KEY in the environment or .env file.",
+            "require_massive_api_key",
+            "MASSIVE_API_KEY is required to rebuild the universe snapshot. "
+            "Set MASSIVE_API_KEY in the environment or .env file.",
         ),
         (
             "require_tavily_api_key",
@@ -84,7 +84,7 @@ def test_a_missing_setting_is_named_with_what_it_is_for(method: str, message: st
     blank = Settings(
         _env_file=None,
         sec_user_agent="",
-        fmp_api_key=" ",
+        massive_api_key=" ",
         tavily_api_key="",
         openai_api_key="\t",
         openai_model="",
@@ -98,19 +98,19 @@ def test_a_required_setting_is_returned_without_its_surrounding_spaces() -> None
     settings = Settings(
         _env_file=None,
         sec_user_agent=" FinancialAnalystAgent (dev@example.com) ",
-        fmp_api_key=" fmp ",
+        massive_api_key=" massive ",
         tavily_api_key=" tavily ",
         openai_api_key=" openai ",
         openai_model=" model ",
     )
     assert settings.require_user_agent() == "FinancialAnalystAgent (dev@example.com)"
-    assert settings.require_fmp_api_key() == "fmp"
+    assert settings.require_massive_api_key() == "massive"
     assert settings.require_tavily_api_key() == "tavily"
     assert settings.require_openai_api_key() == "openai"
     assert settings.require_openai_model() == "model"
 
 
-@pytest.mark.parametrize("field", ["fmp_base_url", "tavily_base_url"])
+@pytest.mark.parametrize("field", ["massive_base_url", "tavily_base_url"])
 def test_a_provider_base_url_loses_its_trailing_slash_and_may_not_be_blank(field: str) -> None:
     trimmed = Settings(_env_file=None, **{field: " https://api.example/ "})
     assert getattr(trimmed, field) == "https://api.example"
